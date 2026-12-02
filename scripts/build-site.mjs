@@ -16,7 +16,10 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCE = join(ROOT, '..', 'championat-pages', 'site');
 const PUBLIC = join(ROOT, 'public');
 
-const LIVE_FLAG = '<script>window.API_BASE = "";</script>';
+const WORKER_CONFIG = `<script data-api-config>
+      // Worker отдаёт API с того же origin.
+      window.API_BASES = [{ base: '', style: 'path' }];
+    </script>`;
 
 async function main() {
   await rm(PUBLIC, { recursive: true, force: true });
@@ -29,18 +32,16 @@ async function main() {
     throw new Error('Не найден тег подключения assets/app.js в index.html');
   }
 
-  // Убираем прежний адрес живого API и подставляем пустую строку —
-  // Worker отдаёт API с того же origin.
-  const withoutFlag = html.replace(
-    /<script>\s*\/\/[^\n]*\n\s*window\.API_BASE = '[^']*';\n\s*<\/script>\n?/,
-    '',
+  // Подменяем адреса живого API на собственный origin Worker'а.
+  const patched = html.replace(
+    /<script data-api-config>[\s\S]*?<\/script>/,
+    WORKER_CONFIG,
   );
-  const patched = withoutFlag.replace(
-    '<script src="assets/app.js" defer></script>',
-    `${LIVE_FLAG}\n    <script src="assets/app.js" defer></script>`,
-  );
-  if (patched.includes('championat-live.mikkorin.workers.dev')) {
-    throw new Error('В index.html остался адрес внешнего Worker — он должен быть пустым');
+  if (patched === html) {
+    throw new Error('Не найден блок <script data-api-config> в index.html');
+  }
+  if (patched.includes('functions.yandexcloud.net') || patched.includes('workers.dev')) {
+    throw new Error('В index.html остались внешние адреса API — они должны быть пустыми');
   }
   await writeFile(indexPath, patched, 'utf8');
 

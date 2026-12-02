@@ -1,0 +1,47 @@
+name: Deploy Yandex Cloud Function
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'function/**'
+      - '.github/workflows/deploy-function.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Deploy function
+        id: sls-func
+        uses: yc-actions/yc-sls-function@v5
+        with:
+          # Авторизованный ключ сервисного аккаунта (секрет GitHub).
+          yc-sa-json-credentials: ${{ secrets.YC_SA_JSON_CREDENTIALS }}
+          folder-id: ${{ vars.YC_FOLDER_ID }}
+          function-name: championat-api
+          runtime: nodejs22
+          entrypoint: index.handler
+          memory: 256Mb
+          execution-timeout: 30s
+          source-root: ./function
+          include: |
+            **/*.js
+            **/*.json
+
+      - name: Адрес функции
+        run: |
+          URL="https://functions.yandexcloud.net/${{ steps.sls-func.outputs.function-id }}"
+          echo "Функция опубликована: $URL" >> "$GITHUB_STEP_SUMMARY"
+          echo "URL=$URL" >> "$GITHUB_ENV"
+          {
+            echo '## Yandex Cloud Function'
+            echo
+            echo "- версия: \`${{ steps.sls-func.outputs.version-id }}\`"
+            echo "- адрес: \`$URL\`"
+          } >> "$GITHUB_STEP_SUMMARY"
