@@ -32,6 +32,7 @@ jobs:
           source-root: ./function
           include: |
             **/*.js
+            **/*.mjs
             **/*.json
 
       - name: Адрес функции
