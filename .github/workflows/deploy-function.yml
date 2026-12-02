@@ -46,3 +46,27 @@ jobs:
             echo "- версия: \`${{ steps.sls-func.outputs.version-id }}\`"
             echo "- адрес: \`$URL\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Сайт обращается к функции без токена, поэтому анонимный вызов должен
+      # быть разрешён: Cloud Functions → championat-api → Обзор →
+      # переключатель «Публичная функция».
+      - name: Проверка публичного доступа
+        run: |
+          code=""
+          for attempt in 1 2 3 4 5; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 "$URL?route=matches" || echo "000")
+            if [ "$code" = "200" ]; then break; fi
+            sleep 10
+          done
+          echo "Ответ функции: HTTP $code"
+          if [ "$code" = "403" ]; then
+            echo "::error::Функция не отвечает анонимно (403). Включите «Публичная функция» в консоли Yandex Cloud: Cloud Functions → championat-api → Обзор."
+            exit 1
+          fi
+          if [ "$code" != "200" ]; then
+            echo "::error::Функция не отвечает (HTTP $code). Проверьте логи функции."
+            exit 1
+          fi
+          {
+            echo "- публичный доступ: ок (HTTP 200)"
+          } >> "$GITHUB_STEP_SUMMARY"

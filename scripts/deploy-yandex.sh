@@ -105,7 +105,19 @@ fi
 
 echo "==> Проверяем функцию"
 sleep 3
-curl -s --max-time 30 "$FUNCTION_URL?route=matches" | head -c 200
+HTTP_CODE=$(curl -s -o /tmp/yc-function-check.json -w "%{http_code}" --max-time 30 "$FUNCTION_URL?route=matches" || echo "000")
+if [ "$HTTP_CODE" = "403" ]; then
+  echo "HTTP 403 — анонимный вызов запрещён."
+  echo "Включите «Публичная функция»: Cloud Functions → championat-api → Обзор."
+  exit 1
+fi
+if [ "$HTTP_CODE" != "200" ]; then
+  echo "HTTP $HTTP_CODE — функция не отвечает. Проверьте логи функции в консоли."
+  head -c 300 /tmp/yc-function-check.json
+  echo
+  exit 1
+fi
+head -c 200 /tmp/yc-function-check.json
 echo
 echo
 echo "Готово. Страница: https://mikkorin.github.io/ (адрес API прописан автоматически)."

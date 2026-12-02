@@ -8,6 +8,22 @@ Cloudflare на ~16 КБ за соединение (файл `app.js` прихо
 Поэтому серверная часть вынесена в Yandex Cloud Functions: площадка в России,
 бесплатный тариф, и championat.com с такого IP открывается без проблем.
 
+## Текущее состояние (заведено 2 декабря 2026)
+
+| Что                     | Значение                                              |
+| ----------------------- | ----------------------------------------------------- |
+| Облако (cloud)          | `smirnov-rtu`, id `b1gk4bpjarmcl536p81c`            |
+| Каталог (folder)        | `default`, id `b1gb0031udv1s9aa4sq0`                  |
+| Сервисный аккаунт       | `github-deployer`, id `ajeqm4b3pi30jhv4qsfl`         |
+| Роль в каталоге         | `functions.editor`                                    |
+| Функция                 | `championat-api`, id `d4e9skg0r0msqgql1vl9`          |
+| Адрес API               | `https://functions.yandexcloud.net/d4e9skg0r0msqgql1vl9` |
+| Секрет GitHub           | `YC_SA_JSON_CREDENTIALS` (приватный ключ сервисного аккаунта) |
+| Переменная GitHub       | `YC_FOLDER_ID` = `b1gb0031udv1s9aa4sq0`               |
+
+Клиент на `mikkorin.github.io` уже обращается к этой функции первым адресом;
+Cloudflare Worker остался запасным.
+
 ## Что уже готово
 
 | Файл                          | Назначение                                              |
@@ -69,6 +85,29 @@ cd mikkorin/championat-live
 `mikkorin.github.io`, опубликует и проверит, что функция отвечает.
 
 Требуется установленный GitHub CLI (`gh`) с правами на оба репозитория.
+
+## Шаг 4. Публичный доступ (обязательно)
+
+Сайт обращается к функции без токена, поэтому анонимный вызов должен быть
+разрешён. Иначе функция отвечает `403 Forbidden: Not authorized`, а сайт
+показывает устаревший снимок.
+
+В консоли: **Cloud Functions → championat-api → Обзор** → переключатель
+**«Публичная функция»** → включить. После этого
+`https://functions.yandexcloud.net/<id>?route=matches` отдаёт `200` без
+каких-либо заголовков авторизации.
+
+Деплой из workflow проверяет это отдельным шагом и падает с понятной подсказкой,
+если доступ выключен. Сам workflow доступа не меняет — переключатель живёт в
+консоли.
+
+### Как проверить, что всё живо
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" \
+  "https://functions.yandexcloud.net/d4e9skg0r0msqgql1vl9?route=matches"
+# ожидается 200
+```
 
 ### Если хотите сделать шаги вручную
 
