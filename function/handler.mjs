@@ -21,6 +21,7 @@ import {
   fetchMatches,
   moscowToday,
 } from './championat.mjs';
+import { clientIp, takeToken } from './ratelimit.mjs';
 
 const MATCHES_TTL_MS = 15000;
 const MATCH_TTL_MS = 8000;
@@ -31,6 +32,8 @@ const CORS_HEADERS = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'GET, OPTIONS',
   'access-control-allow-headers': 'accept, content-type',
+  // Браузер читает Retry-After только если сервер его разрешил.
+  'access-control-expose-headers': 'retry-after',
   'cache-control': 'no-store',
 };
 
@@ -57,10 +60,10 @@ function cached(key, ttlMs, produce, force) {
     });
 }
 
-function json(payload, status = 200) {
+function json(payload, status = 200, extraHeaders = {}) {
   return {
     statusCode: status,
-    headers: { ...CORS_HEADERS, 'content-type': 'application/json; charset=utf-8' },
+    headers: { ...CORS_HEADERS, 'content-type': 'application/json; charset=utf-8', ...extraHeaders },
     body: JSON.stringify(payload),
     isBase64Encoded: false,
   };
@@ -94,6 +97,21 @@ export const handler = async (event) => {
   const route = resolveRoute(event);
   const force = String(params.refresh || '') === '1';
   const id = params.id ? String(params.id) : '';
+
+  // Ограничение частоты: с одного адреса — несколько запросов подряд,
+  // дальше не чаще одного в 5 секунд. Считается до похода к championat.com.
+  const limit = takeToken(clientIp(event?.headers));
+  if (!limit.allowed) {
+    return json(
+      {
+        error: 'rate_limited',
+        message: 'Слишком много запросов. Повторите через ' + limit.retryAfterSec + ' с.',
+        retryAfter: limit.retryAfterSec,
+      },
+      429,
+      { 'retry-after': String(limit.retryAfterSec) },
+    );
+  }
 
   try {
     if (route === 'matches') {
