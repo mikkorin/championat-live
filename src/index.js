@@ -132,6 +132,24 @@ async function handleApi(request, url, ctx) {
     }, ctx);
   }
 
+  // Один запрос на всё: список матчей, трансляция и комментарии разом.
+  // Экономит вызовы — важно для бесплатного тарифа.
+  const feedMatch = /^\/api\/feed(?:\/(\d+))?$/.exec(path);
+  if (feedMatch) {
+    const id = feedMatch[1] || '';
+    return cachedJson(request, url, MATCH_TTL_SEC, async () => {
+      const matches = await fetchMatches();
+      await enrichLiveMatches(matches, ENRICH_LIMIT);
+      const payload = { matches, today: moscowToday(), updatedAt: new Date().toISOString() };
+      if (/^\d+$/.test(id)) {
+        const [match, comments] = await Promise.all([fetchMatch(id), fetchComments(id)]);
+        payload.match = match;
+        payload.comments = comments;
+      }
+      return payload;
+    }, ctx);
+  }
+
   const commentsMatch = /^\/api\/comments\/(\d+)$/.exec(path);
   if (commentsMatch) {
     const id = commentsMatch[1];

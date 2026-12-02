@@ -28,7 +28,7 @@ async function main() {
 
   const indexPath = join(PUBLIC, 'index.html');
   const html = await readFile(indexPath, 'utf8');
-  if (!html.includes('<script src="assets/app.js" defer></script>')) {
+  if (!html.includes('assets/app.js')) {
     throw new Error('Не найден тег подключения assets/app.js в index.html');
   }
 

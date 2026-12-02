@@ -111,6 +111,31 @@ export const handler = async (event) => {
       return json({ matches, today: moscowToday(), updatedAt: new Date().toISOString() });
     }
 
+    if (route === 'feed') {
+      // Один запрос на всё: список матчей, трансляция и комментарии разом.
+      const matches = await cached(
+        'matches',
+        MATCHES_TTL_MS,
+        async () => {
+          const list = await fetchMatches();
+          // Таблица матчей championat.com заморожена — уточняем идущие и стартующие.
+          await enrichLiveMatches(list, ENRICH_LIMIT);
+          return list;
+        },
+        force,
+      );
+      const payload = { matches, today: moscowToday(), updatedAt: new Date().toISOString() };
+      if (/^\d+$/.test(id)) {
+        const [match, comments] = await Promise.all([
+          cached(`match:${id}`, MATCH_TTL_MS, () => fetchMatch(id), force),
+          cached(`comments:${id}`, COMMENTS_TTL_MS, () => fetchComments(id), force),
+        ]);
+        payload.match = match;
+        payload.comments = comments;
+      }
+      return json(payload);
+    }
+
     if (route === 'match' && /^\d+$/.test(id)) {
       const match = await cached(`match:${id}`, MATCH_TTL_MS, () => fetchMatch(id), force);
       return json({ match, updatedAt: new Date().toISOString() });
@@ -125,7 +150,7 @@ export const handler = async (event) => {
       });
     }
 
-    return json({ error: 'not_found', hint: 'используйте ?route=matches|match|comments' }, 404);
+    return json({ error: 'not_found', hint: 'используйте ?route=feed|matches|match|comments' }, 404);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Неизвестная ошибка';
     return json({ error: 'upstream_failed', message }, 502);
