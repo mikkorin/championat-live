@@ -4,29 +4,24 @@
  * Версия для российских пользователей: площадка в РФ, поэтому сайт открывается
  * без VPN и провайдерского троттлинга (Cloudflare в России режет трафик).
  *
+ * Данные берутся с liveresult.ru: список матчей КХЛ, счёт, статусы и текстовые
+ * трансляции. Комментариев нет — championat.com закрыт для серверных запросов.
+ *
  * Маршруты задаются параметром `route` в строке запроса:
  *   ?route=matches
- *   ?route=match&id=1316820
- *   ?route=comments&id=1316820
+ *   ?route=match&id=410355
+ *   ?route=feed&id=410355   — список и матч одним запросом
  *
  * Путь вида /api/matches тоже поддерживается — на случай, если прокси его
  * передаст. Ответы отдаются с Access-Control-Allow-Origin: *, поэтому клиент
  * может лежать на любом домене (например, на GitHub Pages).
  */
 
-import {
-  enrichLiveMatches,
-  fetchComments,
-  fetchMatch,
-  fetchMatches,
-  moscowToday,
-} from './championat.mjs';
+import { fetchMatch, fetchMatches, moscowToday } from './championat.mjs';
 import { clientIp, takeToken } from './ratelimit.mjs';
 
 const MATCHES_TTL_MS = 15000;
 const MATCH_TTL_MS = 8000;
-const COMMENTS_TTL_MS = 8000;
-const ENRICH_LIMIT = 5;
 
 const CORS_HEADERS = {
   'access-control-allow-origin': '*',
@@ -76,9 +71,9 @@ function resolveRoute(event) {
 
   const rawPath = event?.path || event?.rawPath || '';
   const path = String(rawPath).replace(/^\/+/, '');
-  const match = /api\/(matches|comments|match)\/?(.*)$/.exec(path);
+  const match = /api\/(matches|match)\/?(.*)$/.exec(path);
   if (match) {
-    return { matches: 'matches', match: 'match', comments: 'comments' }[match[1]] || match[1];
+    return { matches: 'matches', match: 'match' }[match[1]] || match[1];
   }
 
   // Запасной вариант: идентификатор матча в параметре id.
@@ -99,7 +94,7 @@ export const handler = async (event) => {
   const id = params.id ? String(params.id) : '';
 
   // Ограничение частоты: с одного адреса — несколько запросов подряд,
-  // дальше не чаще одного в 5 секунд. Считается до похода к championat.com.
+  // дальше не чаще одного в 5 секунд. Считается до похода к источнику.
   const limit = takeToken(clientIp(event?.headers));
   if (!limit.allowed) {
     return json(
@@ -115,41 +110,16 @@ export const handler = async (event) => {
 
   try {
     if (route === 'matches') {
-      const matches = await cached(
-        'matches',
-        MATCHES_TTL_MS,
-        async () => {
-          const list = await fetchMatches();
-          // Таблица матчей championat.com заморожена — уточняем идущие и стартующие.
-          await enrichLiveMatches(list, ENRICH_LIMIT);
-          return list;
-        },
-        force,
-      );
+      const matches = await cached('matches', MATCHES_TTL_MS, () => fetchMatches(), force);
       return json({ matches, today: moscowToday(), updatedAt: new Date().toISOString() });
     }
 
     if (route === 'feed') {
-      // Один запрос на всё: список матчей, трансляция и комментарии разом.
-      const matches = await cached(
-        'matches',
-        MATCHES_TTL_MS,
-        async () => {
-          const list = await fetchMatches();
-          // Таблица матчей championat.com заморожена — уточняем идущие и стартующие.
-          await enrichLiveMatches(list, ENRICH_LIMIT);
-          return list;
-        },
-        force,
-      );
+      // Один запрос на всё: список матчей и трансляция разом.
+      const matches = await cached('matches', MATCHES_TTL_MS, () => fetchMatches(), force);
       const payload = { matches, today: moscowToday(), updatedAt: new Date().toISOString() };
       if (/^\d+$/.test(id)) {
-        const [match, comments] = await Promise.all([
-          cached(`match:${id}`, MATCH_TTL_MS, () => fetchMatch(id), force),
-          cached(`comments:${id}`, COMMENTS_TTL_MS, () => fetchComments(id), force),
-        ]);
-        payload.match = match;
-        payload.comments = comments;
+        payload.match = await cached(`match:${id}`, MATCH_TTL_MS, () => fetchMatch(id), force);
       }
       return json(payload);
     }
@@ -159,16 +129,7 @@ export const handler = async (event) => {
       return json({ match, updatedAt: new Date().toISOString() });
     }
 
-    if (route === 'comments' && /^\d+$/.test(id)) {
-      const comments = await cached(`comments:${id}`, COMMENTS_TTL_MS, () => fetchComments(id), force);
-      return json({
-        ...comments,
-        sourceUrl: `https://www.championat.com/hockey/_superleague/tournament/7092/match/${id}/#comments`,
-        updatedAt: new Date().toISOString(),
-      });
-    }
-
-    return json({ error: 'not_found', hint: 'используйте ?route=feed|matches|match|comments' }, 404);
+    return json({ error: 'not_found', hint: 'используйте ?route=feed|matches|match' }, 404);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Неизвестная ошибка';
     return json({ error: 'upstream_failed', message }, 502);

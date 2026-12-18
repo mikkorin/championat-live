@@ -3,27 +3,21 @@
  *
  *   GET /api/matches       список матчей КХЛ
  *   GET /api/match/:id     заголовок матча + текстовая трансляция
- *   GET /api/comments/:id  ветка комментариев
+ *   GET /api/feed[/:id]    список и матч одним запросом
+ *
+ * Данные берутся с liveresult.ru; комментариев нет — championat.com закрыт
+ * для серверных запросов.
  *
  * Всё остальное отдаётся из статических файлов (привязка ASSETS).
  * Ответы API кэшируются на ребре Cloudflare, поэтому клиент может дёргать
- * сервер каждые 10 секунд, не нагружая championat.com.
+ * сервер каждые 30 секунд, не нагружая источник.
  */
 
-import {
-  enrichLiveMatches,
-  fetchComments,
-  fetchMatch,
-  fetchMatches,
-  moscowToday,
-} from './championat.js';
+import { fetchMatch, fetchMatches, moscowToday } from './championat.js';
 import { clientIp, takeToken } from './ratelimit.js';
 
 const MATCHES_TTL_SEC = 15;
-/** Сколько матчей уточнять по страницам за один запрос списка. */
-const ENRICH_LIMIT = 5;
 const MATCH_TTL_SEC = 8;
-const COMMENTS_TTL_SEC = 8;
 
 const CORS_HEADERS = {
   'access-control-allow-origin': '*',
@@ -120,8 +114,6 @@ async function handleApi(request, url, ctx) {
   if (path === '/api/matches') {
     return cachedJson(request, url, MATCHES_TTL_SEC, async () => {
       const matches = await fetchMatches();
-      // Таблица матчей championat.com заморожена — уточняем идущие и стартующие.
-      await enrichLiveMatches(matches, ENRICH_LIMIT);
       return { matches, today: moscowToday(), updatedAt: new Date().toISOString() };
     }, ctx);
   }
@@ -135,34 +127,16 @@ async function handleApi(request, url, ctx) {
     }, ctx);
   }
 
-  // Один запрос на всё: список матчей, трансляция и комментарии разом.
+  // Один запрос на всё: список матчей и трансляция разом.
   // Экономит вызовы — важно для бесплатного тарифа.
   const feedMatch = /^\/api\/feed(?:\/(\d+))?$/.exec(path);
   if (feedMatch) {
     const id = feedMatch[1] || '';
     return cachedJson(request, url, MATCH_TTL_SEC, async () => {
       const matches = await fetchMatches();
-      await enrichLiveMatches(matches, ENRICH_LIMIT);
       const payload = { matches, today: moscowToday(), updatedAt: new Date().toISOString() };
-      if (/^\d+$/.test(id)) {
-        const [match, comments] = await Promise.all([fetchMatch(id), fetchComments(id)]);
-        payload.match = match;
-        payload.comments = comments;
-      }
+      if (/^\d+$/.test(id)) payload.match = await fetchMatch(id);
       return payload;
-    }, ctx);
-  }
-
-  const commentsMatch = /^\/api\/comments\/(\d+)$/.exec(path);
-  if (commentsMatch) {
-    const id = commentsMatch[1];
-    return cachedJson(request, url, COMMENTS_TTL_SEC, async () => {
-      const comments = await fetchComments(id);
-      return {
-        ...comments,
-        sourceUrl: `https://www.championat.com/hockey/_superleague/tournament/7092/match/${id}/#comments`,
-        updatedAt: new Date().toISOString(),
-      };
     }, ctx);
   }
 
