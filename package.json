@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Хоккей на Чемпионате — динамическая версия на Cloudflare Workers",
+  "description": "Текстовые трансляции КХЛ — динамическая версия на Cloudflare Workers",
   "scripts": {
     "build": "node scripts/build-site.mjs",
     "dev": "npm run build && wrangler dev",
